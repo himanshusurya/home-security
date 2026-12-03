@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,7 +75,7 @@ async function refresh() {
   try {
     const [st] = await SB.rest('sec_state?select=at,state&id=eq.1');
     D.state = st?.state || null; D.stateAt = st?.at || null;
-    D.alerts = await SB.rest('sec_alert?select=id,at,kind,cam,detail,snap,ack_at,ack_by&order=id.desc&limit=24');
+    D.alerts = await SB.rest('sec_alert?select=id,at,kind,cam,detail,snap,ack_at,ack_by&order=at.desc&limit=60');
     await signUrls(D.alerts.map((a) => a.snap));
     D.err = ''; D.loaded = true;
     sirenForNewAlerts();
@@ -268,6 +268,17 @@ function renderHome(force = false) {
       ${!alertActive && latched ? `<div class="row mt"><span class="muted">Last alert: ${esc(latched.cam)} · ${esc(fmtTime(latched.at))}</span>
         <button class="btn small" data-cmd="ack">Clear</button></div>` : ''}
     </section>
+    <section class="card" id="recent">
+      <h2>👤 Recent people${unacked.length ? ` · ${unacked.length} new` : ''}</h2>
+      ${D.alerts.length ? `<div class="gallery">${D.alerts.slice(0, D.showAll ? 999 : 6).map((a) => {
+        const u = a.snap && D.urls.get(a.snap)?.url;
+        return `<button class="shot ${!a.ack_at && a.id > D.seenId && Date.now() - new Date(a.at) < 86400000 ? 'new' : ''}" data-alert="${a.id}">
+          ${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<img alt="">'}
+          <div><span class="k">${a.kind === 'TEST' ? 'Test' : 'Person'}</span> · ${esc(a.cam)}<br><span class="muted">${esc(fmtTime(a.at))}</span></div></button>`;
+      }).join('')}</div>
+      ${D.alerts.length > 6 ? `<button class="btn block mt" id="moreBtn">${D.showAll ? 'Show fewer' : `Show all ${D.alerts.length}`}</button>` : ''}` : `<p class="muted">${D.loaded ? 'No people seen in the last 7 days.' : 'Loading…'}</p>`}
+      <p class="muted">Tap a picture to see it full size. Pictures are kept for 7 days.</p>
+    </section>
     ${push !== 'on' ? `
     <section class="card">
       <h2>Notifications</h2>
@@ -296,16 +307,7 @@ function renderHome(force = false) {
         <a class="btn" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.cpplusworld.ezykamp;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.cpplusworld.ezykamp;end">📹 Open ezyKam+ for live view</a>
       </div>
     </section>
-    <section class="card">
-      <h2>Recent alerts${unacked.length ? ` · ${unacked.length} new` : ''}</h2>
-      ${D.alerts.length ? `<div class="gallery">${D.alerts.map((a) => {
-        const u = a.snap && D.urls.get(a.snap)?.url;
-        return `<button class="shot ${!a.ack_at && a.id > D.seenId ? 'new' : ''}" data-alert="${a.id}">
-          ${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<img alt="">'}
-          <div><span class="k">${a.kind === 'TEST' ? 'Test' : 'Person'}</span> · ${esc(a.cam)}<br><span class="muted">${esc(fmtTime(a.at))}</span></div></button>`;
-      }).join('')}</div>` : `<p class="muted">${D.loaded ? 'No alerts in the last 7 days.' : 'Loading…'}</p>`}
-      <p class="muted">Pictures are kept for 7 days.</p>
-    </section>`;
+`;
   app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => command(b.dataset.cmd)));
   $('#sirenT')?.addEventListener('change', (e) => command(e.target.checked ? 'silent_off' : 'silent_on'));
   $('#camAudT')?.addEventListener('change', (e) => command(e.target.checked ? 'camaudio_on' : 'camaudio_off'));
