@@ -1,5 +1,5 @@
 // Home Security service worker: app shell (network-first) + push notifications.
-const SHELL = 'hs-shell-v5';
+const SHELL = 'hs-shell-v6';
 const SHELL_FILES = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/badge.png'];
 
 self.addEventListener('install', (e) => {
@@ -28,7 +28,7 @@ self.addEventListener('push', (e) => {
     tag: isAlert ? 'hs-alert' : 'hs-info',
     renotify: true,
     requireInteraction: isAlert,
-    vibrate: isAlert ? [400, 150, 400, 150, 800] : [100],
+    vibrate: isAlert ? [800, 200, 800, 200, 800, 200, 800, 200, 1500] : [100],
     timestamp: p.at ? Date.parse(p.at) : Date.now(),
     data: { id: p.id || null, t: p.t || '' },
     actions: isAlert ? [{ action: 'ack', title: 'Stop siren' }, { action: 'open', title: 'View' }] : [],
@@ -36,7 +36,7 @@ self.addEventListener('push', (e) => {
   if (p.image) opts.image = p.image;
   e.waitUntil(Promise.all([
     self.registration.showNotification(p.title || 'Home Security', opts),
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => cs.forEach((c) => c.postMessage({ t: p.t || 'info' }))),
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => cs.forEach((c) => c.postMessage({ t: p.t || 'info', id: p.id || null }))),
   ]));
 });
 

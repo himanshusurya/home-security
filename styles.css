@@ -68,3 +68,9 @@ a.btn { text-decoration: none; text-align: center; display: inline-flex; align-i
 .topbar { max-width: 612px; margin: 12px auto 0; padding: 10px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; background: #10233f; border: 1px solid var(--blue); border-radius: 12px; }
 .topbar[hidden] { display: none; }
 @media (max-width: 640px) { .topbar { margin: 12px 14px 0; } }
+#sirenOv { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px; background: rgba(120, 0, 0, .92); animation: sirenFlash .9s infinite alternate; }
+#sirenOv[hidden] { display: none; }
+@keyframes sirenFlash { from { background: rgba(120, 0, 0, .92); } to { background: rgba(30, 0, 0, .95); } }
+.siren-box { width: 100%; max-width: 420px; text-align: center; }
+.siren-box h2 { font-size: 26px; margin: 8px 0; }
+.siren-icon { font-size: 72px; }

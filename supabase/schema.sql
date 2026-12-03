@@ -41,7 +41,7 @@ create table if not exists public.sec_cmd (
   id       bigint generated always as identity primary key,
   at       timestamptz not null default now(),
   by       text not null default public.sec_email() check (length(by) <= 120),
-  cmd      text not null check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push')),
+  cmd      text not null check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push', 'test_phone')),
   arg      text check (length(arg) <= 64),
   done_at  timestamptz,
   ok       boolean,
@@ -50,7 +50,7 @@ create table if not exists public.sec_cmd (
 create index if not exists sec_cmd_at on public.sec_cmd (at desc);
 alter table public.sec_cmd drop constraint if exists sec_cmd_cmd_check;
 alter table public.sec_cmd add constraint sec_cmd_cmd_check
-  check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push'));
+  check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push', 'test_phone'));
 
 -- SAE's live status (single row), refreshed every ~30 s and after every command.
 create table if not exists public.sec_state (

@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,14 +78,64 @@ async function refresh() {
     D.alerts = await SB.rest('sec_alert?select=id,at,kind,cam,detail,snap,ack_at,ack_by&order=id.desc&limit=24');
     await signUrls(D.alerts.map((a) => a.snap));
     D.err = ''; D.loaded = true;
+    sirenForNewAlerts();
   } catch (e) { D.err = e.message; }
   finally { refresh.busy = false; }
   if (location.hash.replace(/^#\/?/, '') === '' || location.hash === '#/') renderHome();
 }
 
+/* ---------------- phone siren ---------------- */
+// Plays while the app is open. When the app is closed, Android only plays the notification sound + vibration.
+const SIREN_FRESH_MS = 2 * 60000;
+const PS = { ctx: null, osc: null, gain: null, sweep: null, vib: null, stopT: null, alertId: null };
+const audioCtx = () => (PS.ctx ||= new (window.AudioContext || window.webkitAudioContext)());
+document.addEventListener('pointerdown', () => { try { audioCtx().resume(); } catch { /* no audio */ } }, { passive: true });
+
+function sirenForNewAlerts() {
+  if (PS.osc && PS.alertId && D.alerts.find((x) => x.id === PS.alertId)?.ack_at) phoneSirenStop(); // stopped from another phone or SAE
+  if (document.hidden) return;
+  const last = LS.get('sirenId', null);
+  const top = D.alerts.find((a) => (a.kind === 'PERSON' || a.kind === 'TEST') && !a.ack_at);
+  if (last == null) { LS.set('sirenId', D.alerts[0]?.id || 0); return; } // first run on this phone: don't ring for old alerts
+  if (top && top.id > last && Date.now() - new Date(top.at) < SIREN_FRESH_MS) phoneSirenStart(top);
+}
+function phoneSirenStart(a, { test = false } = {}) {
+  if (!test) { LS.set('sirenId', Math.max(a.id, LS.get('sirenId', 0))); if (!LS.get('phoneSiren', true)) return; }
+  phoneSirenStop();
+  PS.alertId = test ? null : a.id;
+  try {
+    const ctx = audioCtx(); ctx.resume();
+    PS.gain = ctx.createGain(); PS.gain.gain.value = 0.7; PS.gain.connect(ctx.destination);
+    PS.osc = ctx.createOscillator(); PS.osc.type = 'sawtooth'; PS.osc.frequency.value = 700; PS.osc.connect(PS.gain); PS.osc.start();
+    let up = true;
+    const glide = () => { const t = ctx.currentTime; PS.osc.frequency.setValueAtTime(PS.osc.frequency.value, t); PS.osc.frequency.linearRampToValueAtTime(up ? 1500 : 700, t + 0.45); up = !up; };
+    glide(); PS.sweep = setInterval(glide, 450);
+  } catch { /* vibration + screen still work */ }
+  if (navigator.vibrate) { navigator.vibrate([600, 200, 600, 200, 600]); PS.vib = setInterval(() => navigator.vibrate([600, 200, 600, 200, 600]), 2600); }
+  PS.stopT = setTimeout(phoneSirenStop, test ? 10000 : 60000);
+  let ov = $('#sirenOv');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'sirenOv'; document.body.append(ov); }
+  ov.innerHTML = `<div class="siren-box"><div class="siren-icon">🚨</div>
+    <h2>${test ? 'Test: phone siren' : a.kind === 'TEST' ? `Test alert · ${esc(a.cam)}` : `Person at ${esc(a.cam)}`}</h2>
+    <p class="muted">${test ? 'This is how the phone sounds when SAE sees a person (stops by itself in 10 s).' : esc(fmtTime(a.at))}</p>
+    <button class="btn block" id="sirenStop">Stop phone siren</button>
+    ${test ? '' : `<button class="btn primary block mt" id="sirenView">Stop &amp; view picture</button>${a.kind === 'PERSON' ? '<button class="btn danger block mt" id="sirenAck">Stop SAE siren too</button>' : ''}`}</div>`;
+  ov.hidden = false;
+  $('#sirenStop').addEventListener('click', phoneSirenStop);
+  $('#sirenView')?.addEventListener('click', () => { phoneSirenStop(); openAlert(a.id); });
+  $('#sirenAck')?.addEventListener('click', () => { phoneSirenStop(); command('ack'); });
+}
+function phoneSirenStop() {
+  clearInterval(PS.sweep); clearInterval(PS.vib); clearTimeout(PS.stopT);
+  try { PS.osc?.stop(); PS.osc?.disconnect(); PS.gain?.disconnect(); } catch { /* already stopped */ }
+  PS.osc = PS.gain = PS.sweep = PS.vib = null;
+  navigator.vibrate?.(0);
+  const ov = $('#sirenOv'); if (ov) ov.hidden = true;
+}
+
 /* ---------------- commands ---------------- */
 const CMD_LABEL = { ack: 'Stop siren', silent_on: 'Mute siren', silent_off: 'Enable siren', camaudio_on: 'Camera audio on',
-  camaudio_off: 'Camera audio off', test_alert: 'Test alert', test_push: 'Test notification' };
+  camaudio_off: 'Camera audio off', test_alert: 'Test alert', test_push: 'Test notification', test_phone: 'Fake person alert' };
 let cmdBusy = 0;
 async function command(cmd, arg = null) {
   cmdBusy++;
@@ -293,6 +343,14 @@ function renderSettings() {
       ${push === 'on' ? '<div class="row"><span class="muted">Ask SAE to send a test notification (no siren)</span><button class="btn small" data-cmd="test_push">Send test</button></div>' : ''}
     </section>
     <section class="card">
+      <h2>Phone siren</h2>
+      <div class="row"><div><div><b>Siren on this phone</b></div><div class="muted">Loud siren + vibration when a person is detected while the app is open. When it's closed you get the notification sound and vibration.</div></div>
+        <label class="toggle"><input type="checkbox" id="phoneSirenT" ${LS.get('phoneSiren', true) ? 'checked' : ''}><span></span></label></div>
+      <div class="row"><span class="muted">Play the phone siren now (only on this phone)</span><button class="btn small" id="sirenTest">Test siren</button></div>
+      <div class="row"><span class="muted">Fake "person detected" from SAE with a real camera picture; SAE stays silent</span>
+        <button class="btn small" id="phoneTestBtn" ${cams.length ? '' : 'disabled'}>Send fake alert</button></div>
+    </section>
+    <section class="card">
       <h2>Test alert</h2>
       <p class="muted">Runs a full test on SAE: flash, picture, notification and the siren at low (15%) volume.</p>
       <div class="row"><select id="testCam">${cams.map((c) => `<option>${esc(c.label)}</option>`).join('')}</select>
@@ -317,6 +375,9 @@ function renderSettings() {
   app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => command(b.dataset.cmd)));
   $('#testBtn').addEventListener('click', () => { if (confirm('Run a test alert? The siren on SAE plays at low volume.')) command('test_alert', $('#testCam').value); });
   $('#back').addEventListener('click', () => { location.hash = '#/'; });
+  $('#phoneSirenT').addEventListener('change', (e) => { LS.set('phoneSiren', e.target.checked); toast(e.target.checked ? 'Phone siren on' : 'Phone siren off (notifications still come)'); });
+  $('#sirenTest').addEventListener('click', () => phoneSirenStart(null, { test: true }));
+  $('#phoneTestBtn').addEventListener('click', () => { try { audioCtx().resume(); } catch { /* no audio */ } command('test_phone', $('#testCam').value); });
   $('#autoUpdT').addEventListener('change', (e) => { LS.set('autoUpdate', e.target.checked); toast(e.target.checked ? 'Automatic updates on' : 'Automatic updates off'); });
   $('#updCheck')?.addEventListener('click', () => checkUpdate({ manual: true }));
   $('#updNow2')?.addEventListener('click', applyUpdate);
@@ -396,7 +457,11 @@ function route() {
     const id = Number(h.slice(6));
     history.replaceState(null, '', '#/');
     renderHome(true);
-    refresh().then(() => openAlert(id));
+    refresh().then(() => {
+      const a = D.alerts.find((x) => x.id === id);
+      if (a && !a.ack_at && id !== PS.alertId && Date.now() - new Date(a.at) < SIREN_FRESH_MS && (a.kind === 'PERSON' || a.kind === 'TEST')) phoneSirenStart(a);
+      else openAlert(id);
+    });
     return;
   }
   renderHome(true);
