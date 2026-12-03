@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.1.2';
+const APP_VERSION = '0.1.3';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
