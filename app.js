@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.1.3';
+const APP_VERSION = '0.2.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -86,7 +86,12 @@ async function refresh() {
 /* ---------------- commands ---------------- */
 const CMD_LABEL = { ack: 'Stop siren', silent_on: 'Mute siren', silent_off: 'Enable siren', camaudio_on: 'Camera audio on',
   camaudio_off: 'Camera audio off', test_alert: 'Test alert', test_push: 'Test notification' };
+let cmdBusy = 0;
 async function command(cmd, arg = null) {
+  cmdBusy++;
+  try { return await runCommand(cmd, arg); } finally { cmdBusy--; }
+}
+async function runCommand(cmd, arg) {
   toast(`${CMD_LABEL[cmd]}: sending…`, 20000);
   try {
     const [row] = await SB.rest('sec_cmd', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ cmd, arg }) });
@@ -294,6 +299,14 @@ function renderSettings() {
         <button class="btn small" id="testBtn" ${cams.length ? '' : 'disabled'}>Run test</button></div>
     </section>
     <section class="card">
+      <h2>App updates</h2>
+      <div class="row"><div><div><b>Update automatically</b></div><div class="muted">Installs new versions when you open the app</div></div>
+        <label class="toggle"><input type="checkbox" id="autoUpdT" ${LS.get('autoUpdate', true) ? 'checked' : ''}><span></span></label></div>
+      <div class="row"><span class="muted">This phone: v${APP_VERSION}${UPD.latest ? ` · Latest: v${esc(UPD.latest)}` : ''}${UPD.checkedAt ? ` · checked ${esc(ago(UPD.checkedAt))}` : ''}</span>
+        ${UPD.latest && newer(UPD.latest, APP_VERSION) ? '<button class="btn small primary" id="updNow2">Update now</button>' : '<button class="btn small" id="updCheck">Check now</button>'}</div>
+      ${!isStandalone() ? `<div class="row"><span class="muted">Not installed on this phone yet</span>${installEvt ? '<button class="btn small primary" id="instNow2">Install</button>' : ''}</div>` : ''}
+    </section>
+    <section class="card">
       <h2>About</h2>
       <p class="muted">Home Security v${APP_VERSION} · SAE PersonWatch v${esc(s.version || '?')}<br>Detection and fences run on SAE; this app gets alerts and controls the siren through the cloud. Live view is in the ezyKam+ app.</p>
       <button class="btn small" id="back">← Back</button>
@@ -304,6 +317,65 @@ function renderSettings() {
   app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => command(b.dataset.cmd)));
   $('#testBtn').addEventListener('click', () => { if (confirm('Run a test alert? The siren on SAE plays at low volume.')) command('test_alert', $('#testCam').value); });
   $('#back').addEventListener('click', () => { location.hash = '#/'; });
+  $('#autoUpdT').addEventListener('change', (e) => { LS.set('autoUpdate', e.target.checked); toast(e.target.checked ? 'Automatic updates on' : 'Automatic updates off'); });
+  $('#updCheck')?.addEventListener('click', () => checkUpdate({ manual: true }));
+  $('#updNow2')?.addEventListener('click', applyUpdate);
+  $('#instNow2')?.addEventListener('click', async () => { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice.catch(() => {}); renderBars(); renderSettings(); });
+}
+
+/* ---------------- install + updates ---------------- */
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const newer = (a, b) => { const p = (v) => String(v).split('.').map((n) => parseInt(n, 10) || 0); const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+const UPD = { latest: null, checkedAt: null, err: '' };
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; renderBars(); });
+window.addEventListener('appinstalled', () => { installEvt = null; renderBars(); toast('✅ Installed. Open Home Security from your home screen.', 6000); });
+
+function bar(id) {
+  let el = document.getElementById(id);
+  if (!el) { el = document.createElement('div'); el.id = id; el.className = 'topbar'; app.before(el); }
+  return el;
+}
+function renderBars() {
+  const up = bar('updBar'), ins = bar('instBar');
+  const hasUpd = UPD.latest && newer(UPD.latest, APP_VERSION);
+  up.hidden = !hasUpd;
+  if (hasUpd) {
+    up.innerHTML = `<span>⬆️ Update available: v${esc(UPD.latest)}</span><button class="btn small primary" id="updNow">Update now</button>`;
+    $('#updNow').addEventListener('click', applyUpdate);
+  }
+  const showInstall = !isStandalone() && (installEvt || isIOS()) && !LS.get('installHide');
+  ins.hidden = !showInstall;
+  if (showInstall) {
+    ins.innerHTML = installEvt
+      ? `<span>📲 Install Home Security on this phone</span><span><button class="btn small primary" id="instNow">Install</button> <button class="btn small" id="instHide">✕</button></span>`
+      : `<span>📲 To install: tap Share → <b>Add to Home Screen</b>, then open it from there.</span><button class="btn small" id="instHide">✕</button>`;
+    $('#instNow')?.addEventListener('click', async () => { const e = installEvt; installEvt = null; e.prompt(); await e.userChoice.catch(() => {}); renderBars(); });
+    $('#instHide').addEventListener('click', () => { LS.set('installHide', true); renderBars(); });
+  }
+}
+async function checkUpdate({ manual = false } = {}) {
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    UPD.latest = (await r.json()).version; UPD.checkedAt = new Date().toISOString(); UPD.err = '';
+  } catch (e) { UPD.err = e.message; if (manual) toast(`Could not check for updates: ${e.message}`); return; }
+  const has = newer(UPD.latest, APP_VERSION);
+  // Auto-update once per new version (no reload loop if the CDN is still serving the old files).
+  if (has && LS.get('autoUpdate', true) && LS.get('autoTried') !== UPD.latest && !$('#viewer')?.open && !cmdBusy) {
+    LS.set('autoTried', UPD.latest);
+    return applyUpdate();
+  }
+  if (manual && !has) toast(`✅ You have the latest version (v${APP_VERSION})`);
+  renderBars();
+  if (location.hash === '#/settings') renderSettings();
+}
+async function applyUpdate() {
+  toast('Updating…', 3000);
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch { /* reload still fetches fresh files */ }
+  location.reload();
 }
 
 /* ---------------- routing ---------------- */
@@ -339,12 +411,15 @@ if ('serviceWorker' in navigator) {
     if (e.data?.t === 'nav' && e.data.hash) { location.hash = e.data.hash; }
   });
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); resyncPush(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); resyncPush(); checkUpdate(); } });
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+setInterval(() => { if (!document.hidden) checkUpdate(); }, 30 * 60000);
 
 (async () => {
   if (!CFG.supabaseUrl || !CFG.anonKey) { app.innerHTML = '<section class="card"><p class="err">config.js is missing the server settings.</p></section>'; return; }
   await updatePushCache();
   route();
+  renderBars();
   if (SB.authed()) { refresh(); resyncPush(); }
+  checkUpdate();
 })();

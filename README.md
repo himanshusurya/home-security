@@ -23,9 +23,21 @@ SAE (PersonWatch) ──outbound only──▶ Supabase ◀── phones (this a
 
 ## Install on a phone
 
-1. Open the site in Chrome (Android) or Safari (iPhone), then choose **Add to Home screen**.
-2. Open the app from the home screen and sign in with the security code.
-3. Tap **Turn on alerts for this phone**.
+1. Open the site in Chrome (Android) or Safari (iPhone).
+2. Install it:
+   - Android: tap the **Install** bar at the top, or use Chrome's menu → **Install app**.
+   - iPhone: Share → **Add to Home Screen**.
+3. Open the app from the home screen and sign in with the security code.
+4. Tap **Turn on alerts for this phone**.
+
+It is an installed web app rather than an APK on purpose, because a WebView APK can't receive Web Push alerts.
+
+## Updates
+
+- The app checks `version.json` when it opens, when it comes back to the foreground, and every 30 minutes.
+- **Update automatically** (Settings → App updates) is on by default. When a newer version is live, the app reloads once onto it.
+- With automatic updates off, an **Update now** bar appears instead. Settings → **Check now** checks on demand.
+- The app never reloads while a command is running or while a picture is open.
 
 ## Setup / re-run (on SAE)
 
