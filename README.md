@@ -36,6 +36,8 @@ It is an installed web app rather than an APK on purpose, because a WebView APK 
 
 **Profiles:** `himanshu`, `mummy` and `papa` (owners). Codes are in Himanshu's `Secrets\home-security` folder; change one with the Supabase admin API (PUT `/auth/v1/admin/users/{id}`).
 
+**Alerts with the app closed:** Settings → Phone siren → **Send in 20 s**, then close the app. If nothing arrives, follow the "No alert when the app is closed?" checklist in Settings (Chrome battery Unrestricted, Autostart, notifications allowed).
+
 ## Updates
 
 - The app checks `version.json` when it opens, when it comes back to the foreground, and every 30 minutes.
