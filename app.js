@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.3.2';
+const APP_VERSION = '0.4.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -221,7 +221,7 @@ function renderSignIn(err = '') {
           <input name="code" type="password" inputmode="numeric" autocomplete="current-password" required minlength="6" maxlength="64"></label>
         ${err ? `<p class="err">${esc(err)}</p>` : ''}
         <button class="btn primary block" type="submit">Sign in</button>
-        <p class="muted">The code is kept in Himanshu's secrets folder. This sign-in is separate from the Family Gym app.</p>
+        <p class="muted">Ask Himanshu for your code. This sign-in is separate from the Family Gym app.</p>
       </form>
     </section>`;
   $('#signin').addEventListener('submit', async (e) => {
@@ -471,6 +471,15 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 $('#menuBtn').addEventListener('click', () => { location.hash = location.hash === '#/settings' ? '#/' : '#/settings'; });
+async function shareApp() {
+  const url = new URL('./', location.href).href;
+  const text = 'Home Security app: get an alert with the picture when someone is at our doors, and stop the siren. Open the link in Chrome, tap Install, then sign in with your name and the code Himanshu gave you.';
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Home Security', text, url }); return; }
+    await navigator.clipboard.writeText(`${text}\n${url}`); toast('📋 Link copied. Paste it in WhatsApp to share.');
+  } catch (e) { if (e.name !== 'AbortError') toast(`Share this link: ${url}`, 8000); }
+}
+$('#shareBtn').addEventListener('click', shareApp);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,5 +1,5 @@
 // One-time (re-runnable) setup of Home Security in the Family Gym Supabase project. Runs on SAE:
-//   node setup.mjs        with env SB_REF, SB_ANON, SB_SERVICE, SB_DBPASS, OWNERS (comma list, default "himanshu,family"),
+//   node setup.mjs        with env SB_REF, SB_ANON, SB_SERVICE, SB_DBPASS, OWNERS (comma list, default "himanshu,mummy,papa"),
 //                         CLOUD_JSON (default C:\PersonWatch\cloud.json), CODES_OUT (owner codes, JSON).
 // Applies schema.sql, creates/updates one sign-in per owner (10-digit code) plus the SAE device account, keeps the
 // VAPID keys stable across re-runs (re-generating them would break every phone's push subscription), writes cloud.json.
@@ -14,7 +14,7 @@ const env = (k, d) => process.env[k] ?? d ?? (() => { throw new Error(`missing e
 const ref = env('SB_REF'), anon = env('SB_ANON'), service = env('SB_SERVICE'), dbpass = env('SB_DBPASS');
 const url = `https://${ref}.supabase.co`;
 const domain = 'home-security.invalid';
-const owners = env('OWNERS', 'himanshu,family').split(',').map(s => s.trim()).filter(s => /^[a-z0-9-]{1,32}$/.test(s));
+const owners = env('OWNERS', 'himanshu,mummy,papa').split(',').map(s => s.trim()).filter(s => /^[a-z0-9-]{1,32}$/.test(s));
 const cloudJson = env('CLOUD_JSON', 'C:\\PersonWatch\\cloud.json');
 const codesOut = env('CODES_OUT', path.resolve('owner-codes.json'));
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));

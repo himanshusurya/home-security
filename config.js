@@ -5,7 +5,7 @@ window.HS_CONFIG = {
   anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFxYndhZGZ3dWdnbWlwbWRxcHVpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzMzIzMTEsImV4cCI6MjExMDkwODMxMX0.qKCT0pvxwJMKK1-chAo2bHVWi-7JZYzIiY_DYMB_qno',
   // Owner accounts are <name>@userDomain (.invalid can never be a real domain). Created by supabase/setup.mjs.
   userDomain: 'home-security.invalid',
-  owners: ['himanshu', 'family'],
+  owners: ['himanshu', 'mummy', 'papa'],
   // Web Push public key (the private half lives only on SAE in C:\PersonWatch\cloud.json).
   vapidPublicKey: 'BLNIeBfxCWj120Fo8dhM5pW0GrAL_wfWRvy_7nF3o-bNwwb3OUXrUsmgW-w7HcGiScqQfbhIGZ87lXMKadn-chI',
 };
