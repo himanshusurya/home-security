@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.5.1';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -281,8 +281,8 @@ function renderHome(force = false) {
     </section>` : ''}
     <section class="card">
       <div class="status"><span class="dot ${h.cls}"></span><div><div class="big">${esc(h.text)}</div></div></div>
-      <div class="row"><span><span class="dot ${h.rose.cls}"></span> <b>ROSEMONT</b> <span class="muted">primary · alerts only</span></span><span class="muted">${esc(h.rose.text)}</span></div>
-      <div class="row"><span><span class="dot ${h.sae.cls}"></span> <b>SAE</b> <span class="muted">standby · siren</span></span><span class="muted">${esc(h.sae.cls === 'ok' ? h.sae.sub : `${h.sae.text}${h.sae.sub ? ` · ${h.sae.sub}` : ''}`)}</span></div>
+      <div class="row"><span><span class="dot sm ${h.rose.cls}"></span> <b>ROSEMONT</b> <span class="muted">primary · alerts only</span></span><span class="muted">${esc(h.rose.text)}</span></div>
+      <div class="row"><span><span class="dot sm ${h.sae.cls}"></span> <b>SAE</b> <span class="muted">standby · siren</span></span><span class="muted">${esc(h.sae.cls === 'ok' ? h.sae.sub : `${h.sae.text}${h.sae.sub ? ` · ${h.sae.sub}` : ''}`)}</span></div>
       ${D.err ? `<p class="err">Can't reach the server: ${esc(D.err)}</p>` : ''}
       ${!alertActive && latched ? `<div class="row mt"><span class="muted">Last alert: ${esc(latched.cam)} · ${esc(fmtTime(latched.at))}</span>
         <button class="btn small" data-cmd="ack">Clear</button></div>` : ''}

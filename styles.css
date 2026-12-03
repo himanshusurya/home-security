@@ -21,6 +21,7 @@ main { max-width: 640px; margin: 0 auto; padding: 14px 14px 40px; display: grid;
 .dot.ok { background: var(--green); box-shadow: 0 0 10px var(--green); }
 .dot.bad { background: var(--red); box-shadow: 0 0 10px var(--red); }
 .dot.warn { background: var(--amber); }
+.dot.sm { display: inline-block; width: 9px; height: 9px; margin-right: 4px; vertical-align: middle; }
 .big { font-size: 20px; font-weight: 700; }
 .alert { background: var(--red-bg); border-color: var(--red); animation: pulse 1.2s infinite alternate; }
 @keyframes pulse { from { box-shadow: 0 0 0 0 rgba(239, 68, 68, .1); } to { box-shadow: 0 0 22px 2px rgba(239, 68, 68, .45); } }
