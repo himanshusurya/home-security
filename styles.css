@@ -64,3 +64,4 @@ dialog#viewer::backdrop { background: rgba(0, 0, 0, .9); }
 #viewerClose { margin: 0 12px 12px; }
 .links { display: grid; gap: 10px; }
 a.btn { text-decoration: none; text-align: center; display: inline-flex; align-items: center; justify-content: center; }
+.mt { margin-top: 12px; }

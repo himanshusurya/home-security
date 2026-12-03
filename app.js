@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.1.1';
+const APP_VERSION = '0.1.2';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -210,7 +210,7 @@ function renderHome(force = false) {
     <section class="card">
       <div class="status"><span class="dot ${h.cls}"></span><div><div class="big">${esc(h.text)}</div><div class="muted">${esc(h.sub)}</div></div></div>
       ${D.err ? `<p class="err">Can't reach the server: ${esc(D.err)}</p>` : ''}
-      ${!alertActive && latched ? `<div class="row" style="margin-top:12px"><span class="muted">Last alert: ${esc(latched.cam)} · ${esc(fmtTime(latched.at))}</span>
+      ${!alertActive && latched ? `<div class="row mt"><span class="muted">Last alert: ${esc(latched.cam)} · ${esc(fmtTime(latched.at))}</span>
         <button class="btn small" data-cmd="ack">Clear</button></div>` : ''}
     </section>
     ${push !== 'on' ? `
@@ -237,7 +237,7 @@ function renderHome(force = false) {
           ${c.guard?.turned ? '<span class="badge amber">turned</span>' : ''}
           <span class="muted">${c.lastPerson ? `👤 ${esc(ago(c.lastPerson))}` : ''}</span>
         </div>`).join('') : '<p class="muted">No camera data yet.</p>'}</div>
-      <div class="links" style="margin-top:12px">
+      <div class="links mt">
         <a class="btn" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.cpplusworld.ezykamp;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.cpplusworld.ezykamp;end">📹 Open ezyKam+ for live view</a>
       </div>
     </section>
