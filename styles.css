@@ -75,3 +75,6 @@ a.btn { text-decoration: none; text-align: center; display: inline-flex; align-i
 .siren-box h2 { font-size: 26px; margin: 8px 0; }
 .siren-icon { font-size: 72px; }
 .top-btns { display: flex; gap: 6px; align-items: center; }
+.help { margin: 6px 0 8px; padding-left: 20px; color: var(--muted, #9aa4b2); font-size: 14px; line-height: 1.45; }
+.help li { margin: 4px 0; }
+.help b { color: inherit; }

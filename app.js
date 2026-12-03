@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.4.1';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -352,6 +352,21 @@ function renderSettings() {
       <div class="row"><span class="muted">Play the phone siren now (only on this phone)</span><button class="btn small" id="sirenTest">Test siren</button></div>
       <div class="row"><span class="muted">Fake "person detected" from SAE with a real camera picture; SAE stays silent</span>
         <button class="btn small" id="phoneTestBtn" ${cams.length ? '' : 'disabled'}>Send fake alert</button></div>
+      <div class="row"><span class="muted">Test with the app closed: tap, then close or minimise the app. The alert arrives in 20 s.</span>
+        <button class="btn small" id="phoneTestLater" ${cams.length && push === 'on' ? '' : 'disabled'}>Send in 20 s</button></div>
+    </section>
+    <section class="card">
+      <h2>No alert when the app is closed?</h2>
+      <p class="muted">Alerts come through Chrome, so Android must let Chrome run in the background:</p>
+      <ol class="help">
+        <li>Notifications on this phone (above) must be <b>✅ On</b>.</li>
+        <li>Settings → Apps → <b>Chrome</b> → Notifications: <b>allowed</b>, and "Home Security" not muted.</li>
+        <li>Settings → Apps → <b>Chrome</b> → Battery: <b>Unrestricted</b> (or "Don't optimise").</li>
+        <li>Xiaomi / Redmi / Oppo / Vivo / Realme / OnePlus: turn on <b>Autostart</b> for Chrome.</li>
+        <li>Don't use "Clear all" or force-stop on Chrome from recent apps; closing the app normally is fine.</li>
+        <li>Turn off <b>Do Not Disturb</b>, or allow Chrome in it.</li>
+      </ol>
+      <p class="muted">Then tap <b>Send in 20 s</b>, close the app and lock the phone.</p>
     </section>
     <section class="card">
       <h2>Test alert</h2>
@@ -381,6 +396,7 @@ function renderSettings() {
   $('#phoneSirenT').addEventListener('change', (e) => { LS.set('phoneSiren', e.target.checked); toast(e.target.checked ? 'Phone siren on' : 'Phone siren off (notifications still come)'); });
   $('#sirenTest').addEventListener('click', () => phoneSirenStart(null, { test: true }));
   $('#phoneTestBtn').addEventListener('click', () => { try { audioCtx().resume(); } catch { /* no audio */ } command('test_phone', $('#testCam').value); });
+  $('#phoneTestLater').addEventListener('click', () => command('test_phone', `${$('#testCam').value}|20`));
   $('#autoUpdT').addEventListener('change', (e) => { LS.set('autoUpdate', e.target.checked); toast(e.target.checked ? 'Automatic updates on' : 'Automatic updates off'); });
   $('#updCheck')?.addEventListener('click', () => checkUpdate({ manual: true }));
   $('#updNow2')?.addEventListener('click', applyUpdate);
