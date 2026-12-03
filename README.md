@@ -32,6 +32,10 @@ SAE (PersonWatch) ──outbound only──▶ Supabase ◀── phones (this a
 
 It is an installed web app rather than an APK on purpose, because a WebView APK can't receive Web Push alerts.
 
+**Sharing:** the 📤 button at the top opens the phone's share sheet (WhatsApp etc.) with the link and install steps. Where sharing isn't available, it copies the link instead. The message never includes a code.
+
+**Profiles:** `himanshu`, `mummy` and `papa` (owners). Codes are in Himanshu's `Secrets\home-security` folder; change one with the Supabase admin API (PUT `/auth/v1/admin/users/{id}`).
+
 ## Updates
 
 - The app checks `version.json` when it opens, when it comes back to the foreground, and every 30 minutes.
