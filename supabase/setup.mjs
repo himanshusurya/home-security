@@ -1,6 +1,7 @@
 // One-time (re-runnable) setup of Home Security in the Family Gym Supabase project. Runs on SAE:
 //   node setup.mjs        with env SB_REF, SB_ANON, SB_SERVICE, SB_DBPASS, OWNERS (comma list, default "himanshu,mummy,papa"),
 //                         CLOUD_JSON (default C:\PersonWatch\cloud.json), CODES_OUT (owner codes, JSON).
+//                         ROSEMONT_JSON (optional): also create the ROSEMONT detector account and write its cloud.json there.
 // Applies schema.sql, creates/updates one sign-in per owner (10-digit code) plus the SAE device account, keeps the
 // VAPID keys stable across re-runs (re-generating them would break every phone's push subscription), writes cloud.json.
 // Owner codes are only re-generated with RESET_CODES=1 (otherwise existing owners keep theirs).
@@ -66,5 +67,13 @@ await upsertUser(`sae@${domain}`, devPass, { sec: 'device' });
 const vapid = prev.vapid?.publicKey ? prev.vapid : { ...(await webpush.generateVAPIDKeys()), subject: 'mailto:security@home-security.invalid' };
 fs.writeFileSync(cloudJson, JSON.stringify({ url, anonKey: anon, email: `sae@${domain}`, password: devPass, vapid }, null, 2));
 fs.writeFileSync(codesOut, JSON.stringify(codes, null, 2));
+// Second detector (ROSEMONT, primary): its own device sign-in, same VAPID keys so both can push the same phones.
+const peerJson = process.env.ROSEMONT_JSON;
+if (peerJson) {
+  const peerPass = crypto.randomBytes(24).toString('base64url');
+  await upsertUser(`rosemont@${domain}`, peerPass, { sec: 'device' });
+  fs.writeFileSync(peerJson, JSON.stringify({ url, anonKey: anon, email: `rosemont@${domain}`, password: peerPass, vapid }, null, 2));
+  console.log(`rosemont device account ready, ${peerJson} written`);
+}
 console.log(`device account ready, ${cloudJson} written`);
 console.log(`VAPID public key: ${vapid.publicKey}`);

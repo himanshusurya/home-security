@@ -67,6 +67,54 @@ create table if not exists public.sec_push (
   at        timestamptz not null default now()
 );
 
+-- Two detectors watch the same cameras: ROSEMONT (primary, local RTSP, better picture) and SAE (standby, ezyKam).
+-- Each reports through sec_report(); a person both see becomes ONE alert row (src = first reporter, seen = all
+-- reporters) and only the first report pushes the phones. A primary report replaces the standby's picture.
+alter table public.sec_alert add column if not exists src text not null default 'sae';
+alter table public.sec_alert add column if not exists seen text[] not null default '{}';
+alter table public.sec_alert add column if not exists last_at timestamptz;
+alter table public.sec_alert add column if not exists snap_alt text;
+alter table public.sec_alert drop constraint if exists sec_alert_src_check;
+alter table public.sec_alert add constraint sec_alert_src_check check (src ~ '^[a-z0-9-]{1,16}$' and cardinality(seen) <= 8);
+alter table public.sec_alert drop constraint if exists sec_alert_snap_alt_check;
+alter table public.sec_alert add constraint sec_alert_snap_alt_check check (snap_alt ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}/[A-Za-z0-9_.-]{1,120}\.jpg$');
+update public.sec_alert set seen = array[src] where seen = '{}';
+create index if not exists sec_alert_cam_at on public.sec_alert (cam, id desc);
+
+create or replace function public.sec_report(p_kind text, p_cam text, p_at timestamptz, p_detail text, p_snap text,
+  p_src text, p_primary boolean default false, p_window_sec int default 90)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare r public.sec_alert; used boolean := p_snap is not null;
+begin
+  if public.sec_role() <> 'device' then raise exception 'sec_report: devices only' using errcode = '42501'; end if;
+  if p_kind = 'PERSON' then
+    -- One reporter at a time per camera, so two detectors that fire together can't both create a row.
+    perform pg_advisory_xact_lock(hashtext('sec_report:' || p_cam));
+    select * into r from public.sec_alert a
+      where a.kind = 'PERSON' and a.cam = p_cam and coalesce(a.last_at, a.at) > now() - make_interval(secs => least(greatest(p_window_sec, 10), 600))
+        and not (p_src = any (a.seen))
+      order by a.id desc limit 1 for update;
+    if found then
+      used := p_snap is not null and (r.snap is null or p_primary);
+      update public.sec_alert set seen = seen || p_src, last_at = now(),
+          snap = case when used then p_snap else snap end,
+          snap_alt = case when used and r.snap is not null then r.snap else snap_alt end,
+          detail = left(detail || ' | ' || p_src || ' ' || coalesce(p_detail, ''), 200)
+        where id = r.id returning * into r;
+      return jsonb_build_object('id', r.id, 'at', r.at, 'new', false, 'src', r.src, 'snap_used', used);
+    end if;
+  end if;
+  insert into public.sec_alert (at, kind, cam, detail, snap, src, seen, last_at)
+    values (coalesce(p_at, now()), p_kind, p_cam, coalesce(p_detail, ''), p_snap, p_src, array[p_src], now()) returning * into r;
+  return jsonb_build_object('id', r.id, 'at', r.at, 'new', true, 'src', r.src, 'snap_used', used);
+end $$;
+revoke all on function public.sec_report(text, text, timestamptz, text, text, text, boolean, int) from public, anon;
+grant execute on function public.sec_report(text, text, timestamptz, text, text, text, boolean, int) to authenticated;
+
+-- One status row per detector: id 1 = SAE, id 2 = ROSEMONT.
+alter table public.sec_state drop constraint if exists sec_state_id_check;
+alter table public.sec_state add constraint sec_state_id_check check (id between 1 and 8);
+
 alter table public.sec_alert enable row level security;
 alter table public.sec_cmd   enable row level security;
 alter table public.sec_state enable row level security;

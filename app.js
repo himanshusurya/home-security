@@ -1,5 +1,5 @@
-// Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.4.1';
+// Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
+const APP_VERSION = '0.5.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -73,9 +73,11 @@ async function refresh() {
   if (!SB.authed() || refresh.busy) return;
   refresh.busy = true;
   try {
-    const [st] = await SB.rest('sec_state?select=at,state&id=eq.1');
+    const rows = await SB.rest('sec_state?select=id,at,state&id=in.(1,2)');
+    const st = rows.find((r) => r.id === 1), rs = rows.find((r) => r.id === 2);
     D.state = st?.state || null; D.stateAt = st?.at || null;
-    D.alerts = await SB.rest('sec_alert?select=id,at,kind,cam,detail,snap,ack_at,ack_by&order=at.desc&limit=60');
+    D.rose = rs?.state || null; D.roseAt = rs?.at || null;
+    D.alerts = await SB.rest('sec_alert?select=id,at,kind,cam,detail,snap,ack_at,ack_by,src,seen&order=at.desc&limit=60');
     await signUrls(D.alerts.map((a) => a.snap));
     D.err = ''; D.loaded = true;
     sirenForNewAlerts();
@@ -241,13 +243,28 @@ function saeHealth() {
   if (s.phase !== 'watching') return { cls: 'warn', text: `SAE: ${s.phase || 'starting'}`, sub: `Updated ${ago(D.stateAt)} · v${s.version || '?'}` };
   return { cls: 'ok', text: 'Watching', sub: `Updated ${ago(D.stateAt)} · PersonWatch v${s.version || '?'}` };
 }
+function roseHealth() {
+  if (!D.roseAt) return { cls: 'bad', text: 'not set up' };
+  const r = D.rose || {}, age = (Date.now() - new Date(D.roseAt).getTime()) / 1000;
+  if (age > OFFLINE_SEC) return { cls: 'bad', text: `offline · last seen ${ago(D.roseAt)}` };
+  const cams = r.cams || [], live = cams.filter((c) => c.live).length;
+  return { cls: live === cams.length && cams.length ? 'ok' : 'warn', text: `watching ${live}/${cams.length} cameras · v${r.version || '?'}` };
+}
+// Overall status: the house is covered while either detector is online.
+function overallHealth() {
+  const sae = saeHealth(), rose = roseHealth();
+  if (sae.cls === 'ok' && rose.cls === 'ok') return { cls: 'ok', text: 'Watching', sae, rose };
+  if (sae.cls === 'bad' && rose.cls === 'bad') return { cls: 'bad', text: 'Both detectors are offline', sae, rose };
+  return { cls: 'warn', text: sae.cls === 'bad' ? 'Watching (SAE is offline)' : rose.cls === 'bad' ? 'Watching (ROSEMONT is offline)' : 'Watching', sae, rose };
+}
+const srcLabel = (a) => { const s = (a.seen?.length ? a.seen : [a.src || 'sae']).map((x) => String(x).toUpperCase()); return s.join(' + '); };
 
 let lastKey = '';
 function renderHome(force = false) {
   if (!SB.authed()) return renderSignIn();
   $('#menuBtn').hidden = false;
-  const s = D.state || {}, h = saeHealth(), online = h.cls !== 'bad';
-  const key = JSON.stringify([D.stateAt && Math.floor((Date.now() - new Date(D.stateAt)) / 10000), s, D.alerts.map((a) => [a.id, a.ack_at]), D.err, D.loaded, pushState.cache]);
+  const s = D.state || {}, h = overallHealth(), online = h.sae.cls !== 'bad';
+  const key = JSON.stringify([D.stateAt && Math.floor((Date.now() - new Date(D.stateAt)) / 10000), s, D.roseAt && Math.floor((Date.now() - new Date(D.roseAt)) / 10000), D.rose, D.alerts.map((a) => [a.id, a.ack_at]), D.err, D.loaded, pushState.cache]);
   if (!force && key === lastKey) return;
   lastKey = key;
   const al = s.alert || {}, siren = s.siren || {}, latched = al.latched;
@@ -263,7 +280,9 @@ function renderHome(force = false) {
       <button class="btn danger block" data-cmd="ack">Stop siren &amp; clear alert</button>
     </section>` : ''}
     <section class="card">
-      <div class="status"><span class="dot ${h.cls}"></span><div><div class="big">${esc(h.text)}</div><div class="muted">${esc(h.sub)}</div></div></div>
+      <div class="status"><span class="dot ${h.cls}"></span><div><div class="big">${esc(h.text)}</div></div></div>
+      <div class="row"><span><span class="dot ${h.rose.cls}"></span> <b>ROSEMONT</b> <span class="muted">primary · alerts only</span></span><span class="muted">${esc(h.rose.text)}</span></div>
+      <div class="row"><span><span class="dot ${h.sae.cls}"></span> <b>SAE</b> <span class="muted">standby · siren</span></span><span class="muted">${esc(h.sae.cls === 'ok' ? h.sae.sub : `${h.sae.text}${h.sae.sub ? ` · ${h.sae.sub}` : ''}`)}</span></div>
       ${D.err ? `<p class="err">Can't reach the server: ${esc(D.err)}</p>` : ''}
       ${!alertActive && latched ? `<div class="row mt"><span class="muted">Last alert: ${esc(latched.cam)} · ${esc(fmtTime(latched.at))}</span>
         <button class="btn small" data-cmd="ack">Clear</button></div>` : ''}
@@ -274,7 +293,7 @@ function renderHome(force = false) {
         const u = a.snap && D.urls.get(a.snap)?.url;
         return `<button class="shot ${!a.ack_at && a.id > D.seenId && Date.now() - new Date(a.at) < 86400000 ? 'new' : ''}" data-alert="${a.id}">
           ${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : '<img alt="">'}
-          <div><span class="k">${a.kind === 'TEST' ? 'Test' : 'Person'}</span> · ${esc(a.cam)}<br><span class="muted">${esc(fmtTime(a.at))}</span></div></button>`;
+          <div><span class="k">${a.kind === 'TEST' ? 'Test' : 'Person'}</span> · ${esc(a.cam)}<br><span class="muted">${esc(fmtTime(a.at))} · ${esc(srcLabel(a))}</span></div></button>`;
       }).join('')}</div>
       ${D.alerts.length > 6 ? `<button class="btn block mt" id="moreBtn">${D.showAll ? 'Show fewer' : `Show all ${D.alerts.length}`}</button>` : ''}` : `<p class="muted">${D.loaded ? 'No people seen in the last 7 days.' : 'Loading…'}</p>`}
       <p class="muted">Tap a picture to see it full size. Pictures are kept for 7 days.</p>
@@ -323,7 +342,7 @@ function openAlert(id) {
   const u = a.snap && D.urls.get(a.snap)?.url;
   $('#viewerImg').src = u || '';
   $('#viewerImg').hidden = !u;
-  $('#viewerCap').textContent = `${a.kind === 'TEST' ? 'Test alert' : 'Person'} · ${a.cam} · ${fmtTime(a.at)}${a.ack_at ? ` · cleared by ${String(a.ack_by || '').split('@')[0]}` : ''}`;
+  $('#viewerCap').textContent = `${a.kind === 'TEST' ? 'Test alert' : 'Person'} · ${a.cam} · ${fmtTime(a.at)} · seen by ${srcLabel(a)}${a.ack_at ? ` · cleared by ${String(a.ack_by || '').split('@')[0]}` : ''}`;
   const v = $('#viewer');
   if (!v.open) v.showModal();
   renderHome(true);
@@ -384,7 +403,7 @@ function renderSettings() {
     </section>
     <section class="card">
       <h2>About</h2>
-      <p class="muted">Home Security v${APP_VERSION} · SAE PersonWatch v${esc(s.version || '?')}<br>Detection and fences run on SAE; this app gets alerts and controls the siren through the cloud. Live view is in the ezyKam+ app.</p>
+      <p class="muted">Home Security v${APP_VERSION} · SAE PersonWatch v${esc(s.version || '?')} · ROSEMONT v${esc(D.rose?.version || '?')}<br>Two PCs watch for people independently: ROSEMONT (primary, local Wi-Fi cameras, records and sends alerts) and SAE (standby, ezyKam feed, sounds the siren). The cloud merges their reports, so the same person gives one alert, and either PC alone keeps alerts coming. Live view is in the ezyKam+ app.</p>
       <button class="btn small" id="back">← Back</button>
     </section>`;
   $('#signOut').addEventListener('click', async () => { if (!confirm('Sign out? This phone will stop getting alerts.')) return; await disablePush(); LS.del('auth'); route(); });
