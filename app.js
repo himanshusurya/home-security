@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; SAE does detection and pushes alerts there.
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.3.2';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -116,7 +116,7 @@ function phoneSirenStart(a, { test = false } = {}) {
   let ov = $('#sirenOv');
   if (!ov) { ov = document.createElement('div'); ov.id = 'sirenOv'; document.body.append(ov); }
   ov.innerHTML = `<div class="siren-box"><div class="siren-icon">🚨</div>
-    <h2>${test ? 'Test: phone siren' : a.kind === 'TEST' ? `Test alert · ${esc(a.cam)}` : `Person at ${esc(a.cam)}`}</h2>
+    <h2>${test ? 'Test: phone siren' : a.kind === 'TEST' ? `Person at ${esc(a.cam)} (test)` : `Person at ${esc(a.cam)}`}</h2>
     <p class="muted">${test ? 'This is how the phone sounds when SAE sees a person (stops by itself in 10 s).' : esc(fmtTime(a.at))}</p>
     <button class="btn block" id="sirenStop">Stop phone siren</button>
     ${test ? '' : `<button class="btn primary block mt" id="sirenView">Stop &amp; view picture</button>${a.kind === 'PERSON' ? '<button class="btn danger block mt" id="sirenAck">Stop SAE siren too</button>' : ''}`}</div>`;
@@ -313,6 +313,7 @@ function renderHome(force = false) {
   $('#camAudT')?.addEventListener('change', (e) => command(e.target.checked ? 'camaudio_on' : 'camaudio_off'));
   $('#pushOn')?.addEventListener('click', enablePush);
   app.querySelectorAll('[data-alert]').forEach((b) => b.addEventListener('click', () => openAlert(Number(b.dataset.alert))));
+  $('#moreBtn')?.addEventListener('click', () => { D.showAll = !D.showAll; renderHome(true); });
 }
 
 function openAlert(id) {
