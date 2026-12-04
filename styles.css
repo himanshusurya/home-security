@@ -43,6 +43,7 @@ main { max-width: 640px; margin: 0 auto; padding: 14px 14px 40px; display: grid;
 .cam { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .cam:first-child { border-top: 0; }
 .cam .name { font-weight: 600; flex: 1; }
+.cam .src { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #263445; color: var(--muted); }
 .badge.red { background: var(--red); color: #fff; }
 .badge.amber { background: #4a3510; color: var(--amber); }

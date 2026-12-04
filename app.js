@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
-const APP_VERSION = '0.5.1';
+const APP_VERSION = '0.5.2';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -271,6 +271,8 @@ function renderHome(force = false) {
   const alertActive = online && (al.active || siren.on);
   const unacked = D.alerts.filter((a) => !a.ack_at && a.kind === 'PERSON' && Date.now() - new Date(a.at) < 3600000);
   const cams = s.cams || [];
+  const roseOn = h.rose.cls !== 'bad', roseCams = new Map((D.rose?.cams || []).map((c) => [c.label, c]));
+  const camLabels = [...new Set([...cams.map((c) => c.label), ...roseCams.keys()])];
   const push = pushState.cache;
   app.innerHTML = `
     ${alertActive ? `
@@ -315,13 +317,22 @@ function renderHome(force = false) {
     </section>
     <section class="card">
       <h2>Cameras</h2>
-      <div class="cams">${cams.length ? cams.map((c) => `
-        <div class="cam"><span class="dot ${!online ? '' : c.live ? 'ok' : 'bad'}"></span>
-          <span class="name">${esc(c.label)}</span>
-          ${c.alerting ? '<span class="badge red">PERSON</span>' : ''}
+      <div class="cams">${camLabels.length ? camLabels.map((l) => {
+        const c = cams.find((x) => x.label === l) || {}, r = roseCams.get(l);
+        // Grey = that detector has no feed configured for the camera (or is offline); red = configured but no picture.
+        const dot = (on, x) => (!on || !x ? '' : x.live ? 'ok' : 'bad');
+        const last = [c.lastPerson, r?.lastPerson].filter(Boolean).sort().pop();
+        return `
+        <div class="cam">
+          <span class="name">${esc(l)}</span>
+          ${c.alerting || r?.alerting ? '<span class="badge red">PERSON</span>' : ''}
           ${c.guard?.turned ? '<span class="badge amber">turned</span>' : ''}
-          <span class="muted">${c.lastPerson ? `👤 ${esc(ago(c.lastPerson))}` : ''}</span>
-        </div>`).join('') : '<p class="muted">No camera data yet.</p>'}</div>
+          <span class="muted">${last ? `👤 ${esc(ago(last))}` : ''}</span>
+          <span class="src" title="ROSEMONT (local RTSP)"><span class="dot sm ${dot(roseOn, r)}"></span>R</span>
+          <span class="src" title="SAE (ezyKam+)"><span class="dot sm ${dot(online, c.label && c)}"></span>S</span>
+        </div>`;
+      }).join('') : '<p class="muted">No camera data yet.</p>'}</div>
+      <p class="muted">R = ROSEMONT's local feed, S = SAE's ezyKam+ feed (green: picture, red: no picture, grey: not connected).</p>
       <div class="links mt">
         <a class="btn" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.cpplusworld.ezykamp;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.cpplusworld.ezykamp;end">📹 Open ezyKam+ for live view</a>
       </div>
