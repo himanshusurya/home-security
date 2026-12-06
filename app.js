@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
-const APP_VERSION = '0.5.2';
+const APP_VERSION = '0.6.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,6 +78,7 @@ async function refresh() {
     D.state = st?.state || null; D.stateAt = st?.at || null;
     D.rose = rs?.state || null; D.roseAt = rs?.at || null;
     D.alerts = await SB.rest('sec_alert?select=id,at,kind,cam,detail,snap,ack_at,ack_by,src,seen&order=at.desc&limit=60');
+    try { [D.mode] = await SB.rest('sec_mode?select=*&id=eq.1'); } catch { /* older database: no modes yet */ }
     await signUrls(D.alerts.map((a) => a.snap));
     D.err = ''; D.loaded = true;
     sirenForNewAlerts();
@@ -155,6 +156,46 @@ async function runCommand(cmd, arg) {
     toast(`⚠️ SAE hasn't picked up "${CMD_LABEL[cmd]}" yet. Is it online?`, 6000);
   } catch (e) { toast(`⚠️ ${CMD_LABEL[cmd]} failed: ${e.message}`, 6000); }
   return false;
+}
+
+/* ---------------- modes: Home / Away / Sleep ---------------- */
+// One shared row (sec_mode) both detectors follow. The detectors do the gating; the app only sets and explains it.
+const MODE_INFO = {
+  home: { icon: '🏠', name: 'Home', what: 'Everyone is home: people on the cameras are ignored (no alerts, no siren).' },
+  away: { icon: '🔒', name: 'Away', what: 'House is empty: a person on any camera alerts.' },
+  sleep: { icon: '🌙', name: 'Sleep', what: 'Night: only the chosen cameras alert, and only during the sleep hours.' },
+};
+const hm = (s) => { const [h, m] = String(s).split(':').map(Number); return h * 60 + m; };
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const inSleep = (m) => { const s = hm(m.sleep_start), e = hm(m.sleep_end), n = nowMin(); return s === e || (s < e ? n >= s && n < e : n >= s || n < e); };
+function allCams() {
+  const m = new Map();
+  for (const c of [...(D.state?.cams || []), ...(D.rose?.cams || [])]) if (c.label) m.set(c.label, { label: c.label, role: c.role || m.get(c.label)?.role || 'outdoor' });
+  return [...m.values()];
+}
+const sleepCams = (m) => m.sleep_cams || allCams().filter((c) => c.role === 'outdoor').map((c) => c.label);
+function modeSummary() {
+  const m = D.mode;
+  if (!m) return null;
+  const armUntil = new Date(m.mode_at).getTime() + m.arm_delay_sec * 1000, arming = m.mode !== 'home' && Date.now() < armUntil;
+  let line;
+  if (m.mode === 'home') line = 'No camera is armed.';
+  else if (m.mode === 'away') line = 'All cameras armed.';
+  else line = `${sleepCams(m).join(', ') || 'No cameras chosen'} · ${m.sleep_start}–${m.sleep_end}${inSleep(m) ? ' · armed now' : ` · armed from ${m.sleep_start}`}${m.siren_sleep ? '' : ' · siren off'}`;
+  if (arming) line += ` · arms in ${Math.ceil((armUntil - Date.now()) / 1000)} s`;
+  // A detector that is online but still reports another mode hasn't picked up the change (yet).
+  const behind = [['ROSEMONT', D.rose, D.roseAt], ['SAE', D.state, D.stateAt]]
+    .filter(([, s, at]) => at && Date.now() - new Date(at) < OFFLINE_SEC * 1000 && s?.mode && s.mode.mode !== m.mode).map(([n]) => n);
+  return { m, line, arming, behind, by: String(m.set_by || '').split('@')[0] };
+}
+async function setMode(patch, label) {
+  toast(`${label}: saving…`, 10000);
+  try {
+    const [row] = await SB.rest('sec_mode?id=eq.1', { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+    if (!row) throw new Error('not allowed');
+    D.mode = row; toast(`✅ ${label}`); refresh();
+    return true;
+  } catch (e) { toast(`⚠️ ${label} failed: ${e.message}`, 6000); return false; }
 }
 
 /* ---------------- push notifications ---------------- */
@@ -264,7 +305,8 @@ function renderHome(force = false) {
   if (!SB.authed()) return renderSignIn();
   $('#menuBtn').hidden = false;
   const s = D.state || {}, h = overallHealth(), online = h.sae.cls !== 'bad';
-  const key = JSON.stringify([D.stateAt && Math.floor((Date.now() - new Date(D.stateAt)) / 10000), s, D.roseAt && Math.floor((Date.now() - new Date(D.roseAt)) / 10000), D.rose, D.alerts.map((a) => [a.id, a.ack_at]), D.err, D.loaded, pushState.cache]);
+  const ms = modeSummary();
+  const key = JSON.stringify([D.stateAt && Math.floor((Date.now() - new Date(D.stateAt)) / 10000), s, D.roseAt && Math.floor((Date.now() - new Date(D.roseAt)) / 10000), D.rose, D.alerts.map((a) => [a.id, a.ack_at]), D.err, D.loaded, pushState.cache, ms?.line, ms?.behind, D.mode]);
   if (!force && key === lastKey) return;
   lastKey = key;
   const al = s.alert || {}, siren = s.siren || {}, latched = al.latched;
@@ -289,6 +331,14 @@ function renderHome(force = false) {
       ${!alertActive && latched ? `<div class="row mt"><span class="muted">Last alert: ${esc(latched.cam)} · ${esc(fmtTime(latched.at))}</span>
         <button class="btn small" data-cmd="ack">Clear</button></div>` : ''}
     </section>
+    ${ms ? `
+    <section class="card">
+      <h2>Mode</h2>
+      <div class="seg" role="group" aria-label="Mode">${Object.entries(MODE_INFO).map(([k, v]) =>
+        `<button class="${ms.m.mode === k ? 'on' : ''}" data-mode="${k}" aria-pressed="${ms.m.mode === k}">${v.icon} ${v.name}</button>`).join('')}</div>
+      <p class="muted mt">${esc(MODE_INFO[ms.m.mode].what)}<br><b>${esc(ms.line)}</b>${ms.by ? ` · set by ${esc(ms.by)} ${esc(ago(ms.m.mode_at))}` : ''}</p>
+      ${ms.behind.length ? `<p class="warn-t"><span class="dot sm warn"></span> ${esc(ms.behind.join(' and '))} still on the old mode…</p>` : ''}
+    </section>` : ''}
     <section class="card" id="recent">
       <h2>👤 Recent people${unacked.length ? ` · ${unacked.length} new` : ''}</h2>
       ${D.alerts.length ? `<div class="gallery">${D.alerts.slice(0, D.showAll ? 999 : 6).map((a) => {
@@ -339,6 +389,10 @@ function renderHome(force = false) {
     </section>
 `;
   app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => command(b.dataset.cmd)));
+  app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+    const k = b.dataset.mode;
+    if (D.mode?.mode !== k) setMode({ mode: k }, `${MODE_INFO[k].name} mode`);
+  }));
   $('#sirenT')?.addEventListener('change', (e) => command(e.target.checked ? 'silent_off' : 'silent_on'));
   $('#camAudT')?.addEventListener('change', (e) => command(e.target.checked ? 'camaudio_on' : 'camaudio_off'));
   $('#pushOn')?.addEventListener('click', enablePush);
@@ -369,6 +423,24 @@ function renderSettings() {
       <h2>Account</h2>
       <div class="row"><span>Signed in as <b>${esc(a.who)}</b></span><button class="btn small" id="signOut">Sign out</button></div>
     </section>
+    ${D.mode ? (() => {
+      const m = D.mode, chosen = new Set(sleepCams(m)), list = allCams();
+      return `
+    <section class="card">
+      <h2>🌙 Sleep mode</h2>
+      <p class="muted">In Sleep mode only these cameras alert, and only between these times. Other cameras and other hours are ignored.</p>
+      <div class="row"><label for="slStart">From</label><input type="time" id="slStart" value="${esc(m.sleep_start)}"></div>
+      <div class="row"><label for="slEnd">Until</label><input type="time" id="slEnd" value="${esc(m.sleep_end)}"></div>
+      <div class="checks">${list.map((c) => `<label><input type="checkbox" data-slcam="${esc(c.label)}" ${chosen.has(c.label) ? 'checked' : ''}> ${esc(c.label)} <span class="muted">${esc(c.role)}</span></label>`).join('') || '<span class="muted">No camera data yet.</span>'}</div>
+      <div class="row"><div><div><b>Siren in Sleep mode</b></div><div class="muted">Off: only the phones get the alert</div></div>
+        <label class="toggle"><input type="checkbox" id="slSiren" ${m.siren_sleep ? 'checked' : ''}><span></span></label></div>
+      <div class="row"><div><div><b>Arming delay</b></div><div class="muted">Away / Sleep start after this, so you can leave</div></div>
+        <select id="armDelay">${[0, 30, 60, 120, 300].map((v) => `<option value="${v}" ${m.arm_delay_sec === v ? 'selected' : ''}>${v ? (v < 60 ? `${v} s` : `${v / 60} min`) : 'None'}</option>`).join('')}</select></div>
+      <button class="btn primary block mt" id="slSave">Save</button>
+      <h2 class="mt">Mode history</h2>
+      <div id="modeLog" class="muted">Loading…</div>
+    </section>`;
+    })() : ''}
     <section class="card">
       <h2>Notifications on this phone</h2>
       <div class="row"><span>${push === 'on' ? '✅ On' : push === 'denied' ? '⛔ Blocked in phone settings' : push === 'unsupported' ? 'Not supported here' : 'Off'}</span>
@@ -418,6 +490,20 @@ function renderSettings() {
       <button class="btn small" id="back">← Back</button>
     </section>`;
   $('#signOut').addEventListener('click', async () => { if (!confirm('Sign out? This phone will stop getting alerts.')) return; await disablePush(); LS.del('auth'); route(); });
+  $('#slSave')?.addEventListener('click', async () => {
+    const all = allCams(), picked = [...app.querySelectorAll('[data-slcam]')].filter((x) => x.checked).map((x) => x.dataset.slcam);
+    const outdoor = all.filter((c) => c.role === 'outdoor').map((c) => c.label);
+    const same = picked.length === outdoor.length && picked.every((l) => outdoor.includes(l));
+    const patch = { sleep_start: $('#slStart').value, sleep_end: $('#slEnd').value, sleep_cams: same ? null : picked,
+      siren_sleep: $('#slSiren').checked, arm_delay_sec: Number($('#armDelay').value) };
+    if (!/^\d\d:\d\d$/.test(patch.sleep_start) || !/^\d\d:\d\d$/.test(patch.sleep_end)) return toast('⚠️ Pick both times');
+    if (await setMode(patch, 'Sleep settings')) renderSettings();
+  });
+  const logEl = $('#modeLog');
+  if (logEl) SB.rest('sec_mode_log?select=at,by,mode,prev&order=id.desc&limit=15').then((rows) => {
+    logEl.innerHTML = rows.length ? rows.map((r) => `<div class="row"><span>${MODE_INFO[r.mode]?.icon || ''} ${r.mode === r.prev ? 'Settings changed' : `${esc(MODE_INFO[r.mode]?.name || r.mode)}`}</span>
+      <span class="muted">${esc(String(r.by || '').split('@')[0])} · ${esc(fmtTime(r.at))}</span></div>`).join('') : 'No changes yet.';
+  }).catch((e) => { logEl.textContent = `Can't load: ${e.message}`; });
   $('#pushOn')?.addEventListener('click', enablePush);
   $('#pushOff')?.addEventListener('click', async () => { await disablePush(); await updatePushCache(); renderSettings(); toast('Notifications off for this phone'); });
   app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => command(b.dataset.cmd)));

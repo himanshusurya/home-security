@@ -1,5 +1,5 @@
 // Home Security service worker: app shell (network-first) + push notifications.
-const SHELL = 'hs-shell-v13';
+const SHELL = 'hs-shell-v14';
 const SHELL_FILES = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/badge.png'];
 
 self.addEventListener('install', (e) => {
@@ -25,7 +25,7 @@ self.addEventListener('push', (e) => {
     body: p.body || '',
     icon: 'icons/icon-192.png',
     badge: 'icons/badge.png',
-    tag: isAlert ? 'hs-alert' : 'hs-info',
+    tag: isAlert ? 'hs-alert' : p.t === 'mode' ? 'hs-mode' : 'hs-info',
     renotify: true,
     requireInteraction: isAlert,
     vibrate: isAlert ? [800, 200, 800, 200, 800, 200, 800, 200, 1500] : [100],

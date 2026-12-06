@@ -21,6 +21,16 @@ SAE (PersonWatch) ──outbound only──▶ Supabase ◀── phones (this a
 - Supabase is the Family Gym project (the free tier allows 2 projects). Security accounts (`app_metadata.sec`) and gym accounts (`app_metadata.profile`) cannot see each other's data (row-level security).
 - Pictures are private: the phones get short-lived signed links. SAE deletes alerts and pictures older than 7 days.
 
+## Modes (Home / Away / Sleep)
+
+The Mode card on the home screen sets one shared row, `sec_mode`, that both detectors follow live (Realtime, plus a poll every few seconds). Each detector keeps a copy in `mode.json`, so it keeps the last mode if the internet is down.
+
+- **Home**: no camera is armed. People are only written to the detector's local log; there's no alert, push or siren. Switching to Home also clears open alerts.
+- **Away**: every camera is armed (the old behaviour, and the default).
+- **Sleep**: only the Sleep cameras are armed, and only between the Sleep times (IST, may cross midnight). By default these are the outdoor cameras. Settings → Sleep mode sets the times, the cameras, whether SAE's siren sounds, and the arming delay.
+
+Away and Sleep arm after the arming delay (default 60 s), so you can leave. Every change is logged in `sec_mode_log` (Settings → Mode history) and announced to the phones once. Only owners can change the mode.
+
 ## Install on a phone
 
 1. Open the site in Chrome (Android) or Safari (iPhone).

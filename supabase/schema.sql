@@ -152,9 +152,69 @@ create policy own_insert   on public.sec_push for insert to authenticated with c
 create policy own_update   on public.sec_push for update to authenticated using (public.sec_role() = 'owner' and owner = public.sec_email()) with check (public.sec_role() = 'owner' and owner = public.sec_email());
 create policy own_delete   on public.sec_push for delete to authenticated using ((public.sec_role() = 'owner' and owner = public.sec_email()) or public.sec_role() = 'device');
 
--- Realtime: SAE listens for new commands; phones may listen for alerts/state.
+-- Home / Away / Sleep. ONE shared row both detectors read (a sec_cmd would be run by only one of them).
+-- home = nobody armed; away = every camera; sleep = sleep_cams (null: outdoor cameras) between sleep_start and sleep_end
+-- (IST, may cross midnight). Cameras arm arm_delay_sec after mode_at so you can leave. mode_at only moves when mode changes.
+create table if not exists public.sec_mode (
+  id            smallint primary key default 1 check (id = 1),
+  mode          text not null default 'away' check (mode in ('home', 'away', 'sleep')),
+  sleep_start   text not null default '23:00' check (sleep_start ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  sleep_end     text not null default '06:00' check (sleep_end ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  sleep_cams    text[] check (sleep_cams is null or cardinality(sleep_cams) <= 16),
+  arm_delay_sec int not null default 60 check (arm_delay_sec between 0 and 600),
+  siren_sleep   boolean not null default true,
+  mode_at       timestamptz not null default now(),
+  set_by        text,
+  set_at        timestamptz not null default now()
+);
+insert into public.sec_mode (id) values (1) on conflict do nothing;
+
+create table if not exists public.sec_mode_log (
+  id      bigint generated always as identity primary key,
+  at      timestamptz not null default now(),
+  by      text,
+  mode    text not null,
+  prev    text,
+  detail  jsonb
+);
+create index if not exists sec_mode_log_at on public.sec_mode_log (id desc);
+
+create or replace function public.sec_mode_stamp() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.id := 1;
+  new.set_by := public.sec_email();
+  new.set_at := now();
+  if new.mode is distinct from old.mode then new.mode_at := now(); else new.mode_at := old.mode_at; end if;
+  if row(new.mode, new.sleep_start, new.sleep_end, new.sleep_cams, new.arm_delay_sec, new.siren_sleep)
+     is distinct from row(old.mode, old.sleep_start, old.sleep_end, old.sleep_cams, old.arm_delay_sec, old.siren_sleep) then
+    insert into public.sec_mode_log (by, mode, prev, detail) values (new.set_by, new.mode, old.mode,
+      jsonb_build_object('sleep_start', new.sleep_start, 'sleep_end', new.sleep_end, 'sleep_cams', new.sleep_cams,
+                         'arm_delay_sec', new.arm_delay_sec, 'siren_sleep', new.siren_sleep));
+    delete from public.sec_mode_log where id < (select max(id) - 500 from public.sec_mode_log);
+  end if;
+  return new;
+end $$;
+revoke all on function public.sec_mode_stamp() from public, anon, authenticated;
+drop trigger if exists sec_mode_stamp on public.sec_mode;
+create trigger sec_mode_stamp before update on public.sec_mode for each row execute function public.sec_mode_stamp();
+
+alter table public.sec_mode     enable row level security;
+alter table public.sec_mode_log enable row level security;
+revoke all on public.sec_mode, public.sec_mode_log from anon, authenticated;
+grant select on public.sec_mode, public.sec_mode_log to authenticated;
+grant update (mode, sleep_start, sleep_end, sleep_cams, arm_delay_sec, siren_sleep) on public.sec_mode to authenticated;
+do $$ declare p record; begin
+  for p in select policyname, tablename from pg_policies where schemaname = 'public' and tablename in ('sec_mode', 'sec_mode_log') loop
+    execute format('drop policy %I on public.%I', p.policyname, p.tablename);
+  end loop;
+end $$;
+create policy sec_read     on public.sec_mode     for select to authenticated using (public.sec_role() in ('owner', 'device'));
+create policy owner_update on public.sec_mode     for update to authenticated using (public.sec_role() = 'owner') with check (public.sec_role() = 'owner');
+create policy sec_read     on public.sec_mode_log for select to authenticated using (public.sec_role() in ('owner', 'device'));
+
+-- Realtime: SAE listens for new commands; phones may listen for alerts/state; both detectors follow sec_mode.
 do $$ declare t text; begin
-  foreach t in array array['sec_cmd', 'sec_alert', 'sec_state'] loop
+  foreach t in array array['sec_cmd', 'sec_alert', 'sec_state', 'sec_mode'] loop
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

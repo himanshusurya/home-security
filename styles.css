@@ -80,3 +80,12 @@ a.btn { text-decoration: none; text-align: center; display: inline-flex; align-i
 .help { margin: 6px 0 8px; padding-left: 20px; color: var(--muted, #9aa4b2); font-size: 14px; line-height: 1.45; }
 .help li { margin: 4px 0; }
 .help b { color: inherit; }
+/* Home / Away / Sleep switch */
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg button { appearance: none; border: 1px solid var(--line); background: #1d2733; color: var(--text); border-radius: 10px; min-height: 48px; font-size: 16px; cursor: pointer; }
+.seg button.on { background: var(--blue); border-color: var(--blue); font-weight: 600; }
+.warn-t { color: var(--amber); font-size: 13px; margin: 8px 0 0; }
+.checks { display: grid; gap: 8px; margin: 12px 0; }
+.checks label { display: flex; align-items: center; gap: 8px; }
+.checks input { width: 20px; height: 20px; }
+input[type=time], select { background: #1d2733; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
