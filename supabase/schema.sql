@@ -181,6 +181,11 @@ create index if not exists sec_mode_log_at on public.sec_mode_log (id desc);
 
 create or replace function public.sec_mode_stamp() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- PersonWatch dashboards (device accounts) may switch the mode and the sleep window, nothing else.
+  if public.sec_role() = 'device' and row(new.sleep_cams, new.arm_delay_sec, new.siren_sleep)
+     is distinct from row(old.sleep_cams, old.arm_delay_sec, old.siren_sleep) then
+    raise exception 'devices may change only mode, sleep_start and sleep_end' using errcode = '42501';
+  end if;
   new.id := 1;
   new.set_by := public.sec_email();
   new.set_at := now();
@@ -210,6 +215,7 @@ do $$ declare p record; begin
 end $$;
 create policy sec_read     on public.sec_mode     for select to authenticated using (public.sec_role() in ('owner', 'device'));
 create policy owner_update on public.sec_mode     for update to authenticated using (public.sec_role() = 'owner') with check (public.sec_role() = 'owner');
+create policy device_update on public.sec_mode    for update to authenticated using (public.sec_role() = 'device') with check (public.sec_role() = 'device');
 create policy sec_read     on public.sec_mode_log for select to authenticated using (public.sec_role() in ('owner', 'device'));
 
 -- Realtime: SAE listens for new commands; phones may listen for alerts/state; both detectors follow sec_mode.
