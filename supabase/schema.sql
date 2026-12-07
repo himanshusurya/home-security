@@ -41,7 +41,7 @@ create table if not exists public.sec_cmd (
   id       bigint generated always as identity primary key,
   at       timestamptz not null default now(),
   by       text not null default public.sec_email() check (length(by) <= 120),
-  cmd      text not null check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push', 'test_phone', 'light_test')),
+  cmd      text not null check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push', 'test_phone', 'light_test', 'light_on', 'light_off')),
   arg      text check (length(arg) <= 64),
   done_at  timestamptz,
   ok       boolean,
@@ -50,7 +50,7 @@ create table if not exists public.sec_cmd (
 create index if not exists sec_cmd_at on public.sec_cmd (at desc);
 alter table public.sec_cmd drop constraint if exists sec_cmd_cmd_check;
 alter table public.sec_cmd add constraint sec_cmd_cmd_check
-  check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push', 'test_phone', 'light_test'));
+  check (cmd in ('ack', 'silent_on', 'silent_off', 'camaudio_on', 'camaudio_off', 'test_alert', 'test_push', 'test_phone', 'light_test', 'light_on', 'light_off'));
 
 -- SAE's live status (single row), refreshed every ~30 s and after every command.
 create table if not exists public.sec_state (
@@ -168,7 +168,9 @@ create table if not exists public.sec_mode (
   set_at        timestamptz not null default now()
 );
 insert into public.sec_mode (id) values (1) on conflict do nothing;
--- Smart light (Tuya relay, switched by SAE over the Tuya cloud): on for light_off_min minutes when an armed camera sees a person.
+-- Smart light (Tuya relay outside the house, switched by SAE over the Tuya cloud): in EVERY mode, on for light_off_min minutes
+-- when one of light_cams (null: the outdoor cameras) sees a person between light_start and light_end (IST, may cross midnight;
+-- equal = all day). Commands light_on / light_off switch it by hand (on stays on until switched off).
 alter table public.sec_mode add column if not exists light_on_person boolean not null default false;
 alter table public.sec_mode add column if not exists light_off_min int not null default 5;
 do $$ begin
@@ -176,6 +178,9 @@ do $$ begin
     alter table public.sec_mode add constraint sec_mode_light_off_min check (light_off_min between 1 and 120);
   end if;
 end $$;
+alter table public.sec_mode add column if not exists light_start text not null default '18:00' check (light_start ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+alter table public.sec_mode add column if not exists light_end   text not null default '06:00' check (light_end ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$');
+alter table public.sec_mode add column if not exists light_cams  text[] check (light_cams is null or cardinality(light_cams) <= 16);
 
 create table if not exists public.sec_mode_log (
   id      bigint generated always as identity primary key,
@@ -198,12 +203,13 @@ begin
   new.set_by := public.sec_email();
   new.set_at := now();
   if new.mode is distinct from old.mode then new.mode_at := now(); else new.mode_at := old.mode_at; end if;
-  if row(new.mode, new.sleep_start, new.sleep_end, new.sleep_cams, new.arm_delay_sec, new.siren_sleep, new.light_on_person, new.light_off_min)
-     is distinct from row(old.mode, old.sleep_start, old.sleep_end, old.sleep_cams, old.arm_delay_sec, old.siren_sleep, old.light_on_person, old.light_off_min) then
+  if row(new.mode, new.sleep_start, new.sleep_end, new.sleep_cams, new.arm_delay_sec, new.siren_sleep, new.light_on_person, new.light_off_min, new.light_start, new.light_end, new.light_cams)
+     is distinct from row(old.mode, old.sleep_start, old.sleep_end, old.sleep_cams, old.arm_delay_sec, old.siren_sleep, old.light_on_person, old.light_off_min, old.light_start, old.light_end, old.light_cams) then
     insert into public.sec_mode_log (by, mode, prev, detail) values (new.set_by, new.mode, old.mode,
       jsonb_build_object('sleep_start', new.sleep_start, 'sleep_end', new.sleep_end, 'sleep_cams', new.sleep_cams,
                          'arm_delay_sec', new.arm_delay_sec, 'siren_sleep', new.siren_sleep,
-                         'light_on_person', new.light_on_person, 'light_off_min', new.light_off_min));
+                         'light_on_person', new.light_on_person, 'light_off_min', new.light_off_min,
+                         'light_start', new.light_start, 'light_end', new.light_end, 'light_cams', new.light_cams));
     delete from public.sec_mode_log where id < (select max(id) - 500 from public.sec_mode_log);
   end if;
   return new;
@@ -216,7 +222,7 @@ alter table public.sec_mode     enable row level security;
 alter table public.sec_mode_log enable row level security;
 revoke all on public.sec_mode, public.sec_mode_log from anon, authenticated;
 grant select on public.sec_mode, public.sec_mode_log to authenticated;
-grant update (mode, sleep_start, sleep_end, sleep_cams, arm_delay_sec, siren_sleep, light_on_person, light_off_min) on public.sec_mode to authenticated;
+grant update (mode, sleep_start, sleep_end, sleep_cams, arm_delay_sec, siren_sleep, light_on_person, light_off_min, light_start, light_end, light_cams) on public.sec_mode to authenticated;
 do $$ declare p record; begin
   for p in select policyname, tablename from pg_policies where schemaname = 'public' and tablename in ('sec_mode', 'sec_mode_log') loop
     execute format('drop policy %I on public.%I', p.policyname, p.tablename);

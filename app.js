@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.8.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -138,7 +138,7 @@ function phoneSirenStop() {
 
 /* ---------------- commands ---------------- */
 const CMD_LABEL = { ack: 'Stop siren', silent_on: 'Mute siren', silent_off: 'Enable siren', camaudio_on: 'Camera audio on',
-  camaudio_off: 'Camera audio off', test_alert: 'Test alert', test_push: 'Test notification', test_phone: 'Fake person alert', light_test: 'Light test' };
+  camaudio_off: 'Camera audio off', test_alert: 'Test alert', test_push: 'Test notification', test_phone: 'Fake person alert', light_test: 'Light test', light_on: 'Light on', light_off: 'Light off' };
 let cmdBusy = 0;
 async function command(cmd, arg = null) {
   cmdBusy++;
@@ -441,12 +441,24 @@ function renderSettings() {
       <div id="modeLog" class="muted">Loading…</div>
     </section>
     <section class="card">
-      <h2>💡 Smart light</h2>
-      <p class="muted">When an armed camera sees a person, SAE switches on the In house room light. It goes off by itself after the time below. A new person restarts the timer. A light switched on by hand is left alone.</p>
+      <h2>💡 Outdoor light</h2>
+      ${(() => {
+        const L = s.light, st = L?.state, on = !!st?.on;
+        const label = !L ? 'SAE has no smart light' : st && !st.online ? 'Relay offline' : !st ? 'State unknown'
+          : on ? (st.countdownSec > 0 ? `ON · off in ${Math.max(1, Math.round(st.countdownSec / 60))} min` : 'ON (by hand)') : 'OFF';
+        return `<div class="row"><div><div><b>Light is ${esc(label)}</b></div><div class="muted">Switched on by hand it stays on until you switch it off</div></div>
+        <button class="btn small ${on ? '' : 'primary'}" data-cmd="${on ? 'light_off' : 'light_on'}" ${L && st?.online !== false ? '' : 'disabled'}>${on ? 'Switch off' : 'Switch on'}</button></div>`;
+      })()}
+      <p class="muted">In every mode (Home, Away and Sleep), when a chosen camera sees a person during the light hours, SAE switches on the outdoor light. It goes off by itself after the time below. A new person restarts the timer. A light switched on by hand is left alone.</p>
       <div class="row"><div><div><b>Light on when a person is seen</b></div></div>
         <label class="toggle"><input type="checkbox" id="lightT" ${m.light_on_person ? 'checked' : ''}><span></span></label></div>
       <div class="row"><div><div><b>Keep it on for</b></div><div class="muted">Then it switches off</div></div>
         <select id="lightMin">${[1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120].map((v) => `<option value="${v}" ${(m.light_off_min || 5) === v ? 'selected' : ''}>${v} min</option>`).join('')}</select></div>
+      <div class="row"><label for="lightStart">From</label><input type="time" id="lightStart" value="${esc(m.light_start || '18:00')}"></div>
+      <div class="row"><label for="lightEnd">Until</label><input type="time" id="lightEnd" value="${esc(m.light_end || '06:00')}"></div>
+      <div class="checks">${(() => { const lc = new Set(m.light_cams || list.filter((c) => c.role === 'outdoor').map((c) => c.label));
+        return list.map((c) => `<label><input type="checkbox" data-lcam="${esc(c.label)}" ${lc.has(c.label) ? 'checked' : ''}> ${esc(c.label)} <span class="muted">${esc(c.role)}</span></label>`).join('') || '<span class="muted">No camera data yet.</span>'; })()}</div>
+      <button class="btn primary block mt" id="lightSave">Save light hours and cameras</button>
       ${s.light ? `<div class="row"><span class="muted">${s.light.error ? `⚠️ ${esc(s.light.error)}` : s.light.lastOn ? `Last on ${esc(ago(s.light.lastOn))} (${esc(s.light.lastWhy || '')})` : 'Not switched on yet'}</span></div>` : ''}
       <div class="row"><span class="muted">Switch the light on for 10 seconds</span><button class="btn small" data-cmd="light_test">Test light</button></div>
     </section>`;
@@ -510,6 +522,15 @@ function renderSettings() {
     if (await setMode(patch, 'Sleep settings')) renderSettings();
   });
   $('#lightT')?.addEventListener('change', async (e) => { if (!(await setMode({ light_on_person: e.target.checked }, `Smart light ${e.target.checked ? 'on' : 'off'}`))) renderSettings(); });
+  $('#lightSave')?.addEventListener('click', async () => {
+    const all = allCams(), picked = [...app.querySelectorAll('[data-lcam]')].filter((x) => x.checked).map((x) => x.dataset.lcam);
+    const outdoor = all.filter((c) => c.role === 'outdoor').map((c) => c.label);
+    const same = picked.length === outdoor.length && picked.every((l) => outdoor.includes(l));
+    const patch = { light_start: $('#lightStart').value, light_end: $('#lightEnd').value, light_cams: same ? null : picked };
+    if (!/^\d\d:\d\d$/.test(patch.light_start) || !/^\d\d:\d\d$/.test(patch.light_end)) return toast('⚠️ Pick both times');
+    if (!picked.length && !confirm('No camera chosen: the light will never switch on by itself. Save anyway?')) return;
+    if (await setMode(patch, 'Light settings')) renderSettings();
+  });
   $('#lightMin')?.addEventListener('change', async (e) => { if (!(await setMode({ light_off_min: Number(e.target.value) }, `Light timer ${e.target.value} min`))) renderSettings(); });
   const logEl = $('#modeLog');
   if (logEl) SB.rest('sec_mode_log?select=at,by,mode,prev&order=id.desc&limit=15').then((rows) => {
@@ -518,7 +539,11 @@ function renderSettings() {
   }).catch((e) => { logEl.textContent = `Can't load: ${e.message}`; });
   $('#pushOn')?.addEventListener('click', enablePush);
   $('#pushOff')?.addEventListener('click', async () => { await disablePush(); await updatePushCache(); renderSettings(); toast('Notifications off for this phone'); });
-  app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => command(b.dataset.cmd)));
+  app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', async () => {
+    const c = b.dataset.cmd, ok = await command(c);
+    // SAE pushes its state just after it marks the command done; re-read so the light button shows the new state.
+    if (ok && /^light_(on|off)$/.test(c)) { await new Promise((r) => setTimeout(r, 2000)); await refresh(); if (location.hash === '#/settings') renderSettings(); }
+  }));
   $('#testBtn').addEventListener('click', () => { if (confirm('Run a test alert? The siren on SAE plays at low volume.')) command('test_alert', $('#testCam').value); });
   $('#back').addEventListener('click', () => { location.hash = '#/'; });
   $('#phoneSirenT').addEventListener('change', (e) => { LS.set('phoneSiren', e.target.checked); toast(e.target.checked ? 'Phone siren on' : 'Phone siren off (notifications still come)'); });
