@@ -140,6 +140,9 @@ create policy sec_ack      on public.sec_alert for update to authenticated using
 
 create policy sec_read     on public.sec_cmd for select to authenticated using (public.sec_role() in ('owner', 'device'));
 create policy owner_insert on public.sec_cmd for insert to authenticated with check (public.sec_role() = 'owner' and by = public.sec_email());
+-- ROSEMONT's dashboard asks SAE (siren + smart light owner) to stop/mute the siren or switch the light.
+create policy dev_insert   on public.sec_cmd for insert to authenticated with check (public.sec_role() = 'device' and by = public.sec_email()
+  and cmd in ('ack', 'silent_on', 'silent_off', 'light_test', 'light_on', 'light_off'));
 create policy dev_update   on public.sec_cmd for update to authenticated using (public.sec_role() = 'device') with check (public.sec_role() = 'device');
 create policy dev_delete   on public.sec_cmd for delete to authenticated using (public.sec_role() = 'device');
 
