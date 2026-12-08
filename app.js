@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.9.0';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -281,6 +281,7 @@ function saeHealth() {
   const age = (Date.now() - new Date(D.stateAt).getTime()) / 1000;
   const s = D.state || {};
   if (age > OFFLINE_SEC) return { cls: 'bad', text: 'SAE is offline', sub: `Last seen ${ago(D.stateAt)} (${fmtTime(D.stateAt)})` };
+  if (s.phase === 'needs-login' || s.login?.needed) return { cls: 'warn', text: 'SAE is signed out of ezyKam+', sub: `Scan the QR · updated ${ago(D.stateAt)}` };
   if (s.phase !== 'watching') return { cls: 'warn', text: `SAE: ${s.phase || 'starting'}`, sub: `Updated ${ago(D.stateAt)} · v${s.version || '?'}` };
   return { cls: 'ok', text: 'Watching', sub: `Updated ${ago(D.stateAt)} · PersonWatch v${s.version || '?'}` };
 }
@@ -311,6 +312,7 @@ function renderHome(force = false) {
   lastKey = key;
   const al = s.alert || {}, siren = s.siren || {}, latched = al.latched;
   const alertActive = online && (al.active || siren.on);
+  const signedOut = online && (s.phase === 'needs-login' || !!s.login?.needed);
   const unacked = D.alerts.filter((a) => !a.ack_at && a.kind === 'PERSON' && Date.now() - new Date(a.at) < 3600000);
   const cams = s.cams || [];
   const roseOn = h.rose.cls !== 'bad', roseCams = new Map((D.rose?.cams || []).map((c) => [c.label, c]));
@@ -322,6 +324,13 @@ function renderHome(force = false) {
       <div class="big">🚨 ${esc(al.title || (latched ? `${latched.kind === 'TEST' ? 'Test' : 'Person'} at ${latched.cam}` : 'Alert'))}</div>
       <p class="muted">${esc(al.sub || '')}${siren.on ? ' · Siren is sounding' : ''}</p>
       <button class="btn danger block" data-cmd="ack">Stop siren &amp; clear alert</button>
+    </section>` : ''}
+    ${signedOut ? `
+    <section class="card alert">
+      <div class="big">🔒 SIGNED OUT — scan QR</div>
+      <p class="muted">ezyKam+ signed out on SAE${s.login?.since ? ` at ${esc(fmtTime(s.login.since))}` : ''}: SAE's cameras are NOT being watched.</p>
+      ${s.login?.qr ? `<img class="qr" src="${esc(s.login.qr)}&v=${esc(s.login.qrAt || '')}" alt="ezyKam+ login QR code">` : '<p class="muted">Waiting for the QR code picture from SAE…</p>'}
+      <p class="muted">Open the ezyKam+ app on <b>another</b> phone → Me → Scan, and point it at this code (or at SAE's screen). Codes expire in a few minutes; SAE refreshes it and this picture by itself. Watching restarts on its own once scanned.</p>
     </section>` : ''}
     <section class="card">
       <div class="status"><span class="dot ${h.cls}"></span><div><div class="big">${esc(h.text)}</div></div></div>

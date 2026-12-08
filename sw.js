@@ -1,5 +1,5 @@
 // Home Security service worker: app shell (network-first) + push notifications.
-const SHELL = 'hs-shell-v14';
+const SHELL = 'hs-shell-v15';
 const SHELL_FILES = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/badge.png'];
 
 self.addEventListener('install', (e) => {
@@ -25,10 +25,10 @@ self.addEventListener('push', (e) => {
     body: p.body || '',
     icon: 'icons/icon-192.png',
     badge: 'icons/badge.png',
-    tag: isAlert ? 'hs-alert' : p.t === 'mode' ? 'hs-mode' : 'hs-info',
+    tag: isAlert ? 'hs-alert' : p.t === 'mode' ? 'hs-mode' : p.t === 'login' || p.t === 'login-ok' ? 'hs-login' : 'hs-info',
     renotify: true,
-    requireInteraction: isAlert,
-    vibrate: isAlert ? [800, 200, 800, 200, 800, 200, 800, 200, 1500] : [100],
+    requireInteraction: isAlert || p.t === 'login',
+    vibrate: isAlert ? [800, 200, 800, 200, 800, 200, 800, 200, 1500] : p.t === 'login' ? [400, 200, 400] : [100],
     timestamp: p.at ? Date.parse(p.at) : Date.now(),
     data: { id: p.id || null, t: p.t || '' },
     actions: isAlert ? [{ action: 'ack', title: 'Stop siren' }, { action: 'open', title: 'View' }] : [],

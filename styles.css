@@ -89,3 +89,4 @@ a.btn { text-decoration: none; text-align: center; display: inline-flex; align-i
 .checks label { display: flex; align-items: center; gap: 8px; }
 .checks input { width: 20px; height: 20px; }
 input[type=time], select { background: #1d2733; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.qr { display: block; width: min(80vw, 320px); margin: 12px auto; padding: 10px; background: #fff; border-radius: 10px; image-rendering: pixelated; }
