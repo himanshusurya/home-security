@@ -1,5 +1,5 @@
 // Home Security phone app (no build step). Talks only to Supabase; ROSEMONT (primary) and SAE (standby) detect and push alerts there.
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.9.1';
 const CFG = window.HS_CONFIG || {};
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -292,6 +292,15 @@ function roseHealth() {
   const cams = r.cams || [], live = cams.filter((c) => c.live).length;
   return { cls: live === cams.length && cams.length ? 'ok' : 'warn', text: `watching ${live}/${cams.length} cameras · v${r.version || '?'}` };
 }
+// Outdoor light: ROSEMONT switches the relay over the LAN and reports its state right after each command, while SAE only
+// copies it on its next status push. Use ROSEMONT's light while it is online; SAE's otherwise (it is the cloud fallback).
+function lightInfo() {
+  const sae = D.state?.light || null, rose = D.rose?.light || null;
+  const roseOn = rose && D.roseAt && (Date.now() - new Date(D.roseAt).getTime()) / 1000 <= OFFLINE_SEC;
+  if (!roseOn) return sae;
+  const saeNewer = sae?.lastOn && (!rose.lastOn || new Date(sae.lastOn) > new Date(rose.lastOn));
+  return saeNewer ? { ...rose, lastOn: sae.lastOn, lastWhy: sae.lastWhy } : rose;
+}
 // Overall status: the house is covered while either detector is online.
 function overallHealth() {
   const sae = saeHealth(), rose = roseHealth();
@@ -452,8 +461,8 @@ function renderSettings() {
     <section class="card">
       <h2>💡 Outdoor light</h2>
       ${(() => {
-        const L = s.light, st = L?.state, on = !!st?.on;
-        const label = !L ? 'SAE has no smart light' : st && !st.online ? 'Relay offline' : !st ? 'State unknown'
+        const L = lightInfo(), st = L?.state, on = !!st?.on;
+        const label = !L ? 'not set up' : st && !st.online ? 'Relay offline' : !st ? 'State unknown'
           : on ? (st.countdownSec > 0 ? `ON · off in ${Math.max(1, Math.round(st.countdownSec / 60))} min` : 'ON (by hand)') : 'OFF';
         return `<div class="row"><div><div><b>Light is ${esc(label)}</b></div><div class="muted">Switched on by hand it stays on until you switch it off</div></div>
         <button class="btn small ${on ? '' : 'primary'}" data-cmd="${on ? 'light_off' : 'light_on'}" ${L && st?.online !== false ? '' : 'disabled'}>${on ? 'Switch off' : 'Switch on'}</button></div>`;
@@ -468,7 +477,7 @@ function renderSettings() {
       <div class="checks">${(() => { const lc = new Set(m.light_cams || list.filter((c) => c.role === 'outdoor').map((c) => c.label));
         return list.map((c) => `<label><input type="checkbox" data-lcam="${esc(c.label)}" ${lc.has(c.label) ? 'checked' : ''}> ${esc(c.label)} <span class="muted">${esc(c.role)}</span></label>`).join('') || '<span class="muted">No camera data yet.</span>'; })()}</div>
       <button class="btn primary block mt" id="lightSave">Save light hours and cameras</button>
-      ${s.light ? `<div class="row"><span class="muted">${s.light.error ? `⚠️ ${esc(s.light.error)}` : s.light.lastOn ? `Last on ${esc(ago(s.light.lastOn))} (${esc(s.light.lastWhy || '')})` : 'Not switched on yet'}</span></div>` : ''}
+      ${(() => { const L = lightInfo(); return L ? `<div class="row"><span class="muted">${L.error ? `⚠️ ${esc(L.error)}` : L.lastOn ? `Last on ${esc(ago(L.lastOn))} (${esc(L.lastWhy || '')})` : 'Not switched on yet'}</span></div>` : ''; })()}
       <div class="row"><span class="muted">Switch the light on for 10 seconds</span><button class="btn small" data-cmd="light_test">Test light</button></div>
     </section>`;
     })() : ''}
@@ -551,7 +560,7 @@ function renderSettings() {
   app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', async () => {
     const c = b.dataset.cmd, ok = await command(c);
     // SAE pushes its state just after it marks the command done; re-read so the light button shows the new state.
-    if (ok && /^light_(on|off)$/.test(c)) { await new Promise((r) => setTimeout(r, 2000)); await refresh(); if (location.hash === '#/settings') renderSettings(); }
+    if (ok && /^light_(on|off|test)$/.test(c)) { await new Promise((r) => setTimeout(r, 2000)); await refresh(); if (location.hash === '#/settings') renderSettings(); }
   }));
   $('#testBtn').addEventListener('click', () => { if (confirm('Run a test alert? The siren on SAE plays at low volume.')) command('test_alert', $('#testCam').value); });
   $('#back').addEventListener('click', () => { location.hash = '#/'; });
